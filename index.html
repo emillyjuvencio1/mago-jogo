@@ -1,0 +1,752 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Mage Arena — Waves</title>
+<style>
+  :root{
+    --bg:#0f1724;
+    --panel:#0b1220cc;
+    --accent:#6ee7b7;
+    --danger:#ff6b6b;
+    --muted:#94a3b8;
+    --card:#071024aa;
+  }
+  html,body{height:100%;margin:0;font-family:Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;}
+  body{background:linear-gradient(180deg,#061426 0%, #07122a 100%); display:flex; align-items:center; justify-content:center; color:#dbeafe;}
+  #container{width:1000px; max-width:98vw; height:700px; max-height:98vh; position:relative; border-radius:12px; overflow:hidden; box-shadow: 0 10px 30px rgba(2,6,23,0.7);}
+  canvas{display:block; width:100%; height:100%; background: radial-gradient(ellipse at center, rgba(10,20,40,0.6), rgba(5,8,15,1));}
+  /* HUD & overlays */
+  .hud{
+    position:absolute; left:12px; top:12px; display:flex; gap:10px; align-items:center;
+    background:var(--panel); padding:8px 12px; border-radius:10px; backdrop-filter: blur(6px);
+  }
+  .hud .stat{font-size:14px; color:var(--muted);}
+  .hud .big{font-weight:700; color:#fff; margin-left:6px;}
+  #waveLabel{position:absolute; right:12px; top:12px; background:var(--panel); padding:8px 12px; border-radius:10px; font-weight:700;}
+  /* Shop overlay */
+  #overlay{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background: linear-gradient(0deg, rgba(2,6,23,0.7), rgba(2,6,23,0.55));
+    visibility:hidden; opacity:0; transition:opacity .2s; z-index:5;
+  }
+  #shop{
+    width:760px; max-width:95%; background:var(--card); padding:18px; border-radius:14px; box-shadow: 0 8px 30px rgba(2,6,23,0.6);
+  }
+  #shop h2{margin:0 0 10px 0; font-size:20px;}
+  .row{display:flex; gap:12px; flex-wrap:wrap;}
+  .upgrade{
+    flex:1 1 220px; background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+    padding:10px; border-radius:10px; border:1px solid rgba(255,255,255,0.03);
+  }
+  .upgrade h3{margin:0 0 8px 0; font-size:16px;}
+  .upgrade p{margin:0 0 8px 0; color:var(--muted); font-size:13px;}
+  .upgrade button{
+    background:linear-gradient(180deg,var(--accent), #2bd39a); border:none; padding:8px 10px; border-radius:8px; cursor:pointer; font-weight:700;
+  }
+  .upgrade button:disabled{opacity:.4; cursor:not-allowed;}
+  #startWaveBtn{margin-top:12px; background:transparent; border:1px solid #2a3b4f; color:var(--muted); padding:8px 12px; border-radius:8px; cursor:pointer;}
+  /* Game over */
+  #gameover{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background: linear-gradient(0deg, rgba(0,0,0,0.65), rgba(0,0,0,0.45));
+    z-index:6; visibility:hidden; opacity:0; transition:opacity .2s;
+  }
+  #gameover .panel{background:var(--card); padding:22px; border-radius:12px; text-align:center;}
+  #gameover h1{margin:0; font-size:28px; color:var(--danger);}
+  #gameover p{color:var(--muted);}
+  #gameover button{margin-top:12px; padding:8px 12px; border-radius:8px; border:none; cursor:pointer; background:var(--accent);}
+  /* small help text */
+  #help{position:absolute; left:12px; bottom:12px; background:var(--panel); padding:8px 12px; border-radius:10px; font-size:13px;}
+  @media (max-width:640px){
+    #container{height:85vh;}
+  }
+</style>
+</head>
+<body>
+  <div id="container">
+    <canvas id="game"></canvas>
+
+    <div class="hud" id="hudLeft">
+      <div class="stat">Vida: <span class="big" id="hpText">100/100</span></div>
+      <div class="stat">Dinheiro: <span class="big" id="moneyText">0</span></div>
+      <div class="stat">Dano: <span class="big" id="dmgText">10</span></div>
+    </div>
+
+    <div id="waveLabel">Wave: <span id="waveText">0</span></div>
+
+    <div id="help">WASD mover • Mira com o mouse • Clique para atirar • Loja aparece entre waves</div>
+
+    <!-- Shop overlay -->
+    <div id="overlay" aria-hidden="true">
+      <div id="shop" role="dialog" aria-modal="true">
+        <h2>Loja — Upgrades</h2>
+        <div style="display:flex; gap:12px; align-items:center; justify-content:space-between; margin-bottom:8px;">
+          <div style="color:var(--muted)">Wave pronta: <strong id="shopWave">1</strong></div>
+          <div style="color:var(--muted)">Dinheiro: <strong id="shopMoney">0</strong></div>
+        </div>
+
+        <div class="row">
+          <div class="upgrade" id="uDamage">
+            <h3>Aumentar Dano</h3>
+            <p>Aumenta o dano dos projéteis do mago. Nível: <span id="lvlDamage">0</span></p>
+            <div style="display:flex;gap:8px;align-items:center;justify-content:space-between">
+              <div style="color:var(--muted)">Custo: <strong id="priceDamage">50</strong></div>
+              <button id="buyDamage">Comprar</button>
+            </div>
+          </div>
+
+          <div class="upgrade" id="uSpeed">
+            <h3>Aumentar Velocidade</h3>
+            <p>Aumenta velocidade de movimento do mago. Nível: <span id="lvlSpeed">0</span></p>
+            <div style="display:flex;gap:8px;align-items:center;justify-content:space-between">
+              <div style="color:var(--muted)">Custo: <strong id="priceSpeed">50</strong></div>
+              <button id="buySpeed">Comprar</button>
+            </div>
+          </div>
+
+          <div class="upgrade" id="uFire">
+            <h3>Cadência de Tiro</h3>
+            <p>Reduz o tempo entre tiros. Nível: <span id="lvlFire">0</span></p>
+            <div style="display:flex;gap:8px;align-items:center;justify-content:space-between">
+              <div style="color:var(--muted)">Custo: <strong id="priceFire">75</strong></div>
+              <button id="buyFire">Comprar</button>
+            </div>
+          </div>
+
+          <div class="upgrade" id="uLife">
+            <h3>Vida Extra</h3>
+            <p>Aumenta a vida máxima do mago. Nível: <span id="lvlLife">0</span></p>
+            <div style="display:flex;gap:8px;align-items:center;justify-content:space-between">
+              <div style="color:var(--muted)">Custo: <strong id="priceLife">100</strong></div>
+              <button id="buyLife">Comprar</button>
+            </div>
+          </div>
+
+          <div class="upgrade" id="uSpell">
+            <h3>Comprar Novo Feitiço</h3>
+            <p>Desbloqueia feitiços especiais: <em>Rastreamento</em> e <em>Explosão</em>.</p>
+            <div style="display:flex;gap:8px;align-items:center;justify-content:space-between">
+              <div style="color:var(--muted)">Custo: <strong id="priceSpell">300</strong></div>
+              <button id="buySpell">Comprar</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:12px; justify-content:flex-end; margin-top:14px;">
+          <button id="startWaveBtn">Iniciar Wave</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over -->
+    <div id="gameover">
+      <div class="panel">
+        <h1>Game Over</h1>
+        <p id="gameoverText">Você chegou à wave X</p>
+        <button id="restartBtn">Reiniciar</button>
+      </div>
+    </div>
+
+  </div>
+
+<script>
+/*
+  Mage Arena - um jogo simples em canvas com waves, upgrades e loja.
+  - Controles: WASD mover, mouse mirar, clique para atirar.
+  - Estrutura: Player, Projectile, Enemy, Wave Manager, Shop.
+  - Projetil simples; shop entre waves; preços crescentes.
+*/
+
+// ---------- Canvas setup ----------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let W, H;
+function resize(){
+  W = canvas.width = canvas.clientWidth * devicePixelRatio;
+  H = canvas.height = canvas.clientHeight * devicePixelRatio;
+  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------- Utility ----------
+function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+function rand(min,max){ return Math.random()*(max-min)+min; }
+function dist(a,b){ const dx=a.x-b.x, dy=a.y-b.y; return Math.hypot(dx,dy); }
+
+// ---------- Game state ----------
+let mouse = {x: W/2, y: H/2, down:false};
+let keys = {};
+let running = true;
+let gamePaused = false;
+let showShop = false;
+let waveNumber = 0;
+let enemies = [];
+let projectiles = [];
+let coins = 0;
+let lastTime = performance.now();
+let spawnTimer = 0;
+let waveInProgress = false;
+let enemiesToSpawn = 0;
+let killCountThisWave = 0;
+let bestWave = 0;
+
+// ---------- Player (mago) ----------
+const player = {
+  x: 0, y: 0, radius: 18,
+  speedBase: 160, // px/s
+  speedMult: 1.0,
+  hpMax: 100,
+  hp: 100,
+  damageBase: 12,
+  damageMult: 1.0,
+  fireRateBase: 400, // ms between shots
+  fireRateMult: 1.0,
+  lastShot: 0,
+  spells: {tracking:false, explosive:false}, // unlocked spells
+};
+
+function playerCenterInit(){
+  player.x = canvas.clientWidth/2;
+  player.y = canvas.clientHeight/2;
+}
+playerCenterInit();
+
+// ---------- Shop / upgrades ----------
+const shopState = {
+  dmgLevel:0, speedLevel:0, fireLevel:0, lifeLevel:0, spellBought:false,
+  basePrices: {dmg:50, speed:50, fire:75, life:100, spell:300},
+  // price growth factor
+  growth: 1.35
+};
+
+function getPrice(key){
+  const lvl = shopState[key+'Level'] ?? (key==='spell' ? shopState.spellBought?1:0 : 0);
+  const base = shopState.basePrices[key];
+  const price = Math.floor(base * Math.pow(shopState.growth, lvl));
+  return price;
+}
+
+// ---------- Enemies ----------
+class Enemy {
+  constructor(x,y,hp,speed,value){
+    this.x = x; this.y = y; this.radius = 14;
+    this.hp = this.maxHp = hp;
+    this.speed = speed;
+    this.value = value; // coins when killed
+    this.color = 'rgba(255,200,100,0.9)';
+  }
+  update(dt){
+    // Move towards player
+    const target = {x: player.x, y: player.y};
+    const dx = target.x - this.x, dy = target.y - this.y;
+    const d = Math.hypot(dx,dy) || 1;
+    this.x += dx/d * this.speed * dt;
+    this.y += dy/d * this.speed * dt;
+    // simple collision with player
+    if(dist(this, player) < this.radius + player.radius){
+      // damage player and slightly push back
+      this.hp = Math.max(0, this.hp);
+      // damage occurs handled externally with hit cooldown
+    }
+  }
+  draw(ctx){
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    // body
+    ctx.beginPath();
+    ctx.fillStyle = this.color;
+    ctx.arc(0,0,this.radius,0,Math.PI*2);
+    ctx.fill();
+    // HP bar
+    const w = 30, h=4;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(-w/2, -this.radius-10, w, h);
+    ctx.fillStyle = '#ff7b7b';
+    const pct = clamp(this.hp/this.maxHp, 0, 1);
+    ctx.fillRect(-w/2, -this.radius-10, w*pct, h);
+    ctx.restore();
+  }
+}
+
+// ---------- Projectiles ----------
+class Projectile {
+  constructor(x,y, vx, vy, dmg, kind='normal'){
+    this.x=x; this.y=y; this.vx=vx; this.vy=vy; this.radius=5;
+    this.dmg=dmg; this.kind=kind; // normal, explosive, tracking
+    this.life=3; // seconds
+  }
+  update(dt){
+    if(this.kind === 'tracking'){
+      // find nearest enemy
+      if(enemies.length>0){
+        let best=enemies[0], bestd=dist(this, best);
+        for(let e of enemies){
+          const d = dist(this, e);
+          if(d < bestd){ bestd=d; best=e; }
+        }
+        const dx = best.x - this.x, dy = best.y - this.y;
+        const d = Math.hypot(dx,dy)||1;
+        const speed = Math.hypot(this.vx,this.vy);
+        this.vx += (dx/d)*speed*0.1;
+        this.vy += (dy/d)*speed*0.1;
+        // normalize to speed
+        const ns = Math.hypot(this.vx,this.vy)||1;
+        this.vx = this.vx / ns * speed;
+        this.vy = this.vy / ns * speed;
+      }
+    }
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.life -= dt;
+  }
+  draw(ctx){
+    ctx.save(); ctx.translate(this.x, this.y);
+    ctx.beginPath();
+    if(this.kind === 'explosive'){
+      ctx.fillStyle = '#fbd38d';
+      ctx.arc(0,0,this.radius+2,0,Math.PI*2);
+    } else if(this.kind === 'tracking'){
+      ctx.fillStyle = '#a78bfa';
+      ctx.arc(0,0,this.radius,0,Math.PI*2);
+    } else {
+      ctx.fillStyle = '#60a5fa';
+      ctx.arc(0,0,this.radius,0,Math.PI*2);
+    }
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ---------- Audio (simple beeps) ----------
+const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+function beep(freq=440, duration=0.06, type='sine', volume=0.07){
+  if(!audioCtx) audioCtx = new AudioContextClass();
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = type;
+  o.frequency.value = freq;
+  g.gain.value = volume;
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start();
+  o.stop(audioCtx.currentTime + duration);
+}
+
+// ---------- Spawn logic / waves ----------
+function startNextWave(){
+  waveNumber++;
+  document.getElementById('waveText').textContent = waveNumber;
+  // wave difficulty scaling: base count + wave*increment
+  const baseCount = 3;
+  enemiesToSpawn = baseCount + Math.floor(waveNumber * 1.5);
+  // faster and tougher as waves progress
+  const baseHP = 20 + Math.floor(waveNumber*6);
+  const baseSpeed = 40 + waveNumber*6;
+  waveInProgress = true;
+  spawnTimer = 0;
+  killCountThisWave = 0;
+  // hide shop
+  toggleShop(false);
+}
+
+// spawn a single enemy around arena edges
+function spawnEnemy(){
+  const margin = 10;
+  const side = Math.floor(Math.random()*4);
+  let x,y;
+  if(side===0){ x = rand(-50, -10); y = rand(0, canvas.clientHeight); }
+  if(side===1){ x = rand(canvas.clientWidth+10, canvas.clientWidth+50); y = rand(0, canvas.clientHeight); }
+  if(side===2){ x = rand(0, canvas.clientWidth); y = rand(-50, -10); }
+  if(side===3){ x = rand(0, canvas.clientWidth); y = rand(canvas.clientHeight+10, canvas.clientHeight+50); }
+  const hp = 18 + Math.floor(waveNumber * 5) + Math.floor(Math.random()*10);
+  const speed = 30 + waveNumber*6 + Math.random()*20;
+  const val = 5 + Math.floor(waveNumber*1.5);
+  const e = new Enemy(x, y, hp, speed, val);
+  enemies.push(e);
+}
+
+// ---------- Hit handling ----------
+let playerHitCooldown = 0;
+function damagePlayer(amount){
+  if(playerHitCooldown > 0) return;
+  player.hp -= amount;
+  playerHitCooldown = 0.8; // seconds of invuln
+  // small screen flash / sound
+  beep(120, 0.08, 'sine', 0.08);
+  if(player.hp <= 0){
+    player.hp = 0;
+    onGameOver();
+  }
+}
+
+// ---------- Collision checks ----------
+function checkCollisions(dt){
+  // projectiles vs enemies
+  for(let i=projectiles.length-1;i>=0;i--){
+    const p = projectiles[i];
+    for(let j=enemies.length-1;j>=0;j--){
+      const e = enemies[j];
+      if(dist(p, e) < p.radius + e.radius){
+        // hit
+        e.hp -= p.dmg;
+        // sound small
+        beep(800, 0.03, 'sine', 0.03);
+        // explosive effect
+        if(p.kind === 'explosive'){
+          // damage nearby enemies
+          for(let k=enemies.length-1;k>=0;k--){
+            const e2 = enemies[k];
+            const d2 = Math.hypot(e2.x - p.x, e2.y - p.y);
+            if(d2 <= 48){
+              e2.hp -= p.dmg * 0.6;
+            }
+          }
+        }
+        // remove projectile on hit
+        projectiles.splice(i,1);
+        break;
+      }
+    }
+  }
+
+  // enemies reaching player
+  for(let i=enemies.length-1;i>=0;i--){
+    const e = enemies[i];
+    if(dist(e, player) < e.radius + player.radius){
+      // damage the player a little per contact and push back
+      damagePlayer(8);
+      // push enemy away
+      const dx = e.x - player.x, dy = e.y - player.y;
+      const d = Math.hypot(dx,dy) || 1;
+      e.x += (dx/d) * 20;
+      e.y += (dy/d) * 20;
+    }
+    // remove dead
+    if(e.hp <= 0){
+      // reward coins
+      coins += e.value;
+      // sound
+      beep(400 + Math.random()*300, 0.04, 'triangle', 0.06);
+      enemies.splice(i,1);
+      killCountThisWave++;
+      // drop coin particle (not implemented: visual)
+    }
+  }
+}
+
+// ---------- Input handlers ----------
+window.addEventListener('keydown', (e)=>{ keys[e.key.toLowerCase()] = true; });
+window.addEventListener('keyup', (e)=>{ keys[e.key.toLowerCase()] = false; });
+
+canvas.addEventListener('mousemove', (e)=>{
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = (e.clientX - rect.left);
+  mouse.y = (e.clientY - rect.top);
+});
+canvas.addEventListener('mousedown', (e)=>{ mouse.down = true; attemptShoot(); });
+canvas.addEventListener('mouseup', (e)=>{ mouse.down = false; });
+
+// shooting function
+function attemptShoot(){
+  const now = performance.now();
+  const fireInterval = player.fireRateBase / player.fireRateMult;
+  if(now - player.lastShot < fireInterval) return;
+  player.lastShot = now;
+  // calculate direction
+  const dx = mouse.x - player.x, dy = mouse.y - player.y;
+  const d = Math.hypot(dx,dy) || 1;
+  const speed = 420; // projectile speed in px/s
+  const vx = dx/d * speed;
+  const vy = dy/d * speed;
+  const dmg = Math.round(player.damageBase * player.damageMult);
+  // determine projectile kind
+  let kind = 'normal';
+  if(player.spells.tracking && Math.random()<0.2) kind='tracking';
+  if(player.spells.explosive && Math.random()<0.12) kind='explosive';
+  // push projectile into array (convert s to ms later)
+  projectiles.push(new Projectile(player.x, player.y, vx, vy, dmg, kind));
+  // sound
+  beep(1000, 0.04, 'sine', 0.05);
+}
+
+// allow auto-fire when mouse held
+setInterval(()=>{ if(mouse.down) attemptShoot(); }, 80);
+
+// ---------- Main update loop ----------
+function update(dt){
+  if(gamePaused) return;
+  // player movement (WASD)
+  let mvx=0, mvy=0;
+  if(keys['w']) mvy -= 1;
+  if(keys['s']) mvy += 1;
+  if(keys['a']) mvx -= 1;
+  if(keys['d']) mvx += 1;
+  const ml = Math.hypot(mvx,mvy) || 1;
+  const spd = player.speedBase * player.speedMult;
+  player.x += (mvx/ml) * spd * dt;
+  player.y += (mvy/ml) * spd * dt;
+  // keep in bounds
+  player.x = clamp(player.x, player.radius, canvas.clientWidth - player.radius);
+  player.y = clamp(player.y, player.radius, canvas.clientHeight - player.radius);
+
+  // update projectiles
+  for(let i=projectiles.length-1;i>=0;i--){
+    const p = projectiles[i];
+    p.update(dt);
+    // remove if out of bounds or life ended
+    if(p.x < -50 || p.y < -50 || p.x > canvas.clientWidth+50 || p.y > canvas.clientHeight+50 || p.life <= 0){
+      projectiles.splice(i,1);
+    }
+  }
+
+  // update enemies
+  for(let e of enemies) e.update(dt);
+
+  // spawn logic
+  if(waveInProgress && enemiesToSpawn > 0){
+    spawnTimer += dt;
+    const spawnInterval = clamp(1.0 - waveNumber*0.03, 0.25, 1.2); // seconds between spawns
+    if(spawnTimer >= spawnInterval){
+      spawnTimer = 0;
+      spawnEnemy();
+      enemiesToSpawn--;
+    }
+  }
+
+  // collisions
+  checkCollisions(dt);
+
+  // enemy hit scaling to damage player is handled in Enemy.update via distance and in collision
+  if(playerHitCooldown > 0) playerHitCooldown -= dt;
+
+  // check wave end
+  if(waveInProgress && enemiesToSpawn === 0 && enemies.length === 0){
+    // wave cleared
+    waveInProgress = false;
+    // award bonus
+    coins += Math.floor(10 + waveNumber*2);
+    // open shop
+    toggleShop(true);
+    bestWave = Math.max(bestWave, waveNumber);
+  }
+}
+
+// ---------- Drawing ----------
+function draw(){
+  // clear
+  ctx.clearRect(0,0,canvas.clientWidth,canvas.clientHeight);
+
+  // arena background (simple)
+  ctx.save();
+  ctx.fillStyle = 'rgba(8,12,24,0.7)';
+  ctx.beginPath();
+  const pad = 30;
+  ctx.roundRect(10,10,canvas.clientWidth-20,canvas.clientHeight-20,12);
+  ctx.fill();
+  ctx.restore();
+
+  // draw projectiles
+  for(let p of projectiles) p.draw(ctx);
+
+  // draw enemies
+  for(let e of enemies) e.draw(ctx);
+
+  // draw player (wizard)
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  // body
+  ctx.beginPath();
+  ctx.fillStyle = '#7dd3fc';
+  ctx.arc(0,0,player.radius,0,Math.PI*2);
+  ctx.fill();
+
+  // wand direction - a small cone towards mouse
+  const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+  ctx.rotate(angle);
+  ctx.fillStyle = '#f5d0fe';
+  ctx.fillRect(player.radius-2, -4, 16, 8);
+  ctx.restore();
+
+  // HUD bars drawn also
+  // life bar
+  const hpPct = clamp(player.hp / player.hpMax, 0, 1);
+  const barW = 200;
+  ctx.save();
+  ctx.translate(20, 56);
+  ctx.fillStyle = 'rgba(255,255,255,0.04)';
+  ctx.fillRect(0,0,barW,10);
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(0,0,barW*hpPct,10);
+  ctx.restore();
+
+  // draw wave/enemy count indicator
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.4)';
+  ctx.shadowBlur = 6;
+  ctx.fillStyle = '#e6f3ff';
+  ctx.font = '14px system-ui';
+  ctx.fillText(`Inimigos: ${enemies.length} | A Spawnar: ${enemiesToSpawn}`, 20, canvas.clientHeight - 18);
+  ctx.restore();
+}
+
+// ---------- Game loop ----------
+function loop(now){
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  update(dt);
+  draw();
+  // update HUD text (mirrors shop values too)
+  document.getElementById('hpText').textContent = `${Math.round(player.hp)}/${player.hpMax}`;
+  document.getElementById('moneyText').textContent = `${coins}`;
+  document.getElementById('dmgText').textContent = `${Math.round(player.damageBase * player.damageMult)}`;
+  document.getElementById('shopMoney').textContent = `${coins}`;
+  document.getElementById('shopWave').textContent = `${waveNumber+1}`;
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// ---------- Shop UI logic ----------
+const overlay = document.getElementById('overlay');
+function toggleShop(show=true){
+  showShop = show;
+  overlay.style.visibility = show ? 'visible' : 'hidden';
+  overlay.style.opacity = show ? '1' : '0';
+  gamePaused = show;
+  // refresh prices & levels
+  document.getElementById('lvlDamage').textContent = shopState.dmgLevel;
+  document.getElementById('priceDamage').textContent = getPrice('dmg');
+  document.getElementById('lvlSpeed').textContent = shopState.speedLevel;
+  document.getElementById('priceSpeed').textContent = getPrice('speed');
+  document.getElementById('lvlFire').textContent = shopState.fireLevel;
+  document.getElementById('priceFire').textContent = getPrice('fire');
+  document.getElementById('lvlLife').textContent = shopState.lifeLevel;
+  document.getElementById('priceLife').textContent = getPrice('life');
+  document.getElementById('priceSpell').textContent = shopState.spellBought ? 'Desbloqueado' : shopState.basePrices.spell;
+  document.getElementById('lvlFire').textContent = shopState.fireLevel;
+}
+
+// buy handlers
+document.getElementById('buyDamage').addEventListener('click', ()=>{
+  const price = getPrice('dmg');
+  if(coins >= price){
+    coins -= price;
+    shopState.dmgLevel++;
+    player.damageBase += 4; // incremental
+    shopState.basePrices.dmg = shopState.basePrices.dmg; // leave base
+    beep(1200, 0.06, 'square', 0.07);
+    toggleShop(true); // refresh
+  }
+});
+document.getElementById('buySpeed').addEventListener('click', ()=>{
+  const price = getPrice('speed');
+  if(coins >= price){
+    coins -= price;
+    shopState.speedLevel++;
+    player.speedMult += 0.12; // +12% speed each level
+    beep(900, 0.06, 'sine', 0.07);
+    toggleShop(true);
+  }
+});
+document.getElementById('buyFire').addEventListener('click', ()=>{
+  const price = getPrice('fire');
+  if(coins >= price){
+    coins -= price;
+    shopState.fireLevel++;
+    player.fireRateMult += 0.12; // increase rate multiplier -> lowers interval
+    beep(1500, 0.05, 'triangle', 0.06);
+    toggleShop(true);
+  }
+});
+document.getElementById('buyLife').addEventListener('click', ()=>{
+  const price = getPrice('life');
+  if(coins >= price){
+    coins -= price;
+    shopState.lifeLevel++;
+    player.hpMax += 25;
+    player.hp += 25; // heal extra
+    beep(600, 0.07, 'sine', 0.08);
+    toggleShop(true);
+  }
+});
+document.getElementById('buySpell').addEventListener('click', ()=>{
+  const price = shopState.basePrices.spell;
+  if(!shopState.spellBought && coins >= price){
+    coins -= price;
+    shopState.spellBought = true;
+    // unlock two spells
+    player.spells.tracking = true;
+    player.spells.explosive = true;
+    beep(2000, 0.12, 'sawtooth', 0.1);
+    toggleShop(true);
+  }
+});
+
+document.getElementById('startWaveBtn').addEventListener('click', ()=>{
+  toggleShop(false);
+  startNextWave();
+});
+
+// ---------- Game Over ----------
+function onGameOver(){
+  running = false;
+  document.getElementById('gameoverText').textContent = `Você chegou à wave ${waveNumber}. Melhor: ${bestWave}`;
+  const go = document.getElementById('gameover');
+  go.style.visibility = 'visible';
+  go.style.opacity = '1';
+  // pause
+  gamePaused = true;
+  // may show sound
+  beep(120, 0.3, 'sine', 0.12);
+}
+
+// restart
+document.getElementById('restartBtn').addEventListener('click', ()=>{
+  // reset state
+  enemies = []; projectiles = [];
+  coins = 0; waveNumber = 0; bestWave = 0;
+  player.hpMax = 100; player.hp = player.hpMax;
+  player.speedMult = 1; player.damageBase = 12; player.fireRateMult = 1;
+  shopState.dmgLevel = 0; shopState.speedLevel = 0; shopState.fireLevel = 0; shopState.lifeLevel = 0; shopState.spellBought=false;
+  document.getElementById('gameover').style.visibility='hidden';
+  document.getElementById('gameover').style.opacity='0';
+  toggleShop(true);
+});
+
+// ---------- Helpers: drawing rounded rect polyfill ----------
+if(!CanvasRenderingContext2D.prototype.roundRect){
+  CanvasRenderingContext2D.prototype.roundRect = function(x,y,w,h,r){
+    if(typeof r==='undefined') r=6;
+    this.beginPath();
+    this.moveTo(x+r, y);
+    this.arcTo(x+w, y,   x+w, y+h, r);
+    this.arcTo(x+w, y+h, x,   y+h, r);
+    this.arcTo(x,   y+h, x,   y,   r);
+    this.arcTo(x,   y,   x+w, y,   r);
+    this.closePath();
+  };
+}
+
+// ---------- Initialize: show shop at start ----------
+toggleShop(true);
+
+// ---------- Small polish: pause with P ----------
+window.addEventListener('keydown', (e)=>{
+  if(e.key.toLowerCase() === 'p'){
+    gamePaused = !gamePaused;
+    toggleShop(gamePaused); // reuses overlay to indicate pause
+  }
+});
+
+// center player on click start area
+canvas.addEventListener('click', (e)=>{
+  // resume audio on user gesture if necessary
+  if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  // use click to also play if not playing
+});
+
+// limit pointer cursor to crosshair
+canvas.style.cursor = 'crosshair';
+</script>
+</body>
+</html>
